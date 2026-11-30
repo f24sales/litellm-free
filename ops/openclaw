@@ -60,23 +60,33 @@ def catalog_matches(payload, catalog, *, exact=False):
     return set(actual) == set(expected)
 
 
-def native_catalog_matches(settings, catalog, refresh):
-    params = {"provider": catalog["id"], "view": "all", "includeDetails": True}
+def read_native_catalog(settings, provider, *, refresh, timeout):
+    params = {"provider": provider, "view": "all", "includeDetails": True}
     if refresh:
         params["refresh"] = True
+    rpc_ms = max(1000, int((timeout - 5) * 1000))
     result = subprocess.run(
         ["openclaw", "gateway", "call", "models.list", "--params", json.dumps(params),
-         "--json", "--timeout", "90000" if refresh else "30000"],
-        env=settings, capture_output=True, text=True, timeout=105 if refresh else 40,
+         "--json", "--timeout", str(rpc_ms)],
+        env=settings, capture_output=True, text=True, timeout=timeout,
     )
     if result.returncode:
-        return False
+        return None
     data = json.loads(result.stdout)
-    if not isinstance(data, dict) or data.get("refreshFailed") or data.get("pendingProviders"):
+    return data if isinstance(data, dict) else None
+
+
+def native_catalog_matches(data, catalog):
+    provider = catalog["id"]
+    if provider in (data.get("pendingProviders") or []):
         return False
+    # OpenClaw may report other providers' acquisition failures in this result.
+    # Only accept a positive outcome for our provider and its complete live rows.
     outcomes = [item.get("status") for item in data.get("providerOutcomes", [])
-                if item.get("provider") == catalog["id"]]
-    if (refresh and not outcomes) or any(status != "ready" for status in outcomes):
+                if item.get("provider") == provider]
+    if not outcomes or any(status != "ready" for status in outcomes):
+        return False
+    if any(failure.get("provider") == provider for failure in data.get("refreshFailures", [])):
         return False
     rows = data.get("models")
     if not isinstance(rows, list) or not all(isinstance(row, dict)
@@ -90,13 +100,27 @@ def update_runtime(environ, catalog, needs_reload):
     settings = {**os.environ, **environ}
     settings.setdefault("OPENCLAW_HANDSHAKE_TIMEOUT_MS", "30000")
     if common.openclaw_metadata_path(settings, catalog):
-        try:
-            if not needs_reload and native_catalog_matches(settings, catalog, refresh=False):
-                return "gateway_catalog_verified"
-            if native_catalog_matches(settings, catalog, refresh=True):
-                return "gateway_catalog_verified"
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            pass
+        # Stay within the parent worker's 180-second deadline. The Gateway may
+        # acknowledge discovery with pendingProviders before publication finishes.
+        deadline = time.monotonic() + 150
+        request_refresh = needs_reload
+        submitted = False
+        while (remaining := deadline - time.monotonic()) > 5:
+            timeout = min(105 if request_refresh else 35, remaining)
+            try:
+                data = read_native_catalog(settings, catalog["id"], refresh=request_refresh, timeout=timeout)
+            except (OSError, subprocess.TimeoutExpired, ValueError):
+                data = None
+            if data is not None:
+                submitted = submitted or request_refresh
+                if native_catalog_matches(data, catalog):
+                    return "gateway_catalog_verified"
+                outcomes = data.get("providerOutcomes", [])
+                if submitted and any(item.get("provider") == catalog["id"] and
+                                     item.get("status") == "auth-rejected" for item in outcomes):
+                    raise common.RefreshError("OpenClaw provider authentication rejected")
+            request_refresh = not submitted
+            time.sleep(2)
         raise common.RefreshError("OpenClaw gateway did not confirm the current provider catalog")
     # Older installations use configured rows and passive Gateway verification.
     argv = ["openclaw", "models", "list", "--provider", catalog["id"], "--json"]

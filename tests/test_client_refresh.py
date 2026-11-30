@@ -386,15 +386,21 @@ class OpenClawGatewayTests(unittest.TestCase):
         rows = [{"provider": "litellm-free", "id": name, "contextWindow": meta["context"]}
                 for name, meta in CATALOG["metadata"].items()]
         data = {"models": rows, "providerOutcomes": [{"provider": "litellm-free", "status": "ready"}]}
-        with patch.object(self.client.subprocess, "run", return_value=self.response(data)) as call:
-            self.assertTrue(self.client.native_catalog_matches({}, CATALOG, True))
-            argv = call.call_args.args[0]
-            self.assertEqual(argv[:4], ["openclaw", "gateway", "call", "models.list"])
-            self.assertEqual(json.loads(argv[5]), {"provider": "litellm-free", "view": "all",
-                                                   "includeDetails": True, "refresh": True})
-            rows.append({"provider": "litellm-free", "id": "removed"})
-            call.return_value = self.response(data)
-            self.assertFalse(self.client.native_catalog_matches({}, CATALOG, True))
+        pending = {"models": [], "pendingProviders": ["litellm-free"]}
+        data.update(refreshFailed=True, refreshFailures=[{"acquisition": "native"}],
+                    pendingProviders=["other"])
+        with patch.object(refresh, "openclaw_metadata_path", return_value=Path("metadata")), \
+             patch.object(self.client.subprocess, "run", side_effect=[self.response(pending),
+                                                                      self.response(data)]) as call, \
+             patch.object(self.client.time, "sleep"):
+            self.assertEqual(self.client.update_runtime({}, CATALOG, True), "gateway_catalog_verified")
+            first, second = (invocation.args[0] for invocation in call.call_args_list)
+            self.assertEqual(first[:4], ["openclaw", "gateway", "call", "models.list"])
+            self.assertEqual(json.loads(first[5]), {"provider": "litellm-free", "view": "all",
+                                                     "includeDetails": True, "refresh": True})
+            self.assertNotIn("refresh", json.loads(second[5]))
+        rows.append({"provider": "litellm-free", "id": "removed"})
+        self.assertFalse(self.client.native_catalog_matches(data, CATALOG))
 
     def test_verifies_gateway_without_global_discovery(self):
         with patch.object(self.client.subprocess, "run", return_value=self.response()) as run:
