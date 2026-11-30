@@ -89,7 +89,7 @@ def native_catalog_matches(settings, catalog, refresh):
 def update_runtime(environ, catalog, needs_reload):
     settings = {**os.environ, **environ}
     settings.setdefault("OPENCLAW_HANDSHAKE_TIMEOUT_MS", "30000")
-    if common.openclaw_metadata_path(environ, catalog):
+    if common.openclaw_metadata_path(settings, catalog):
         try:
             if not needs_reload and native_catalog_matches(settings, catalog, refresh=False):
                 return "gateway_catalog_verified"
