@@ -3,11 +3,13 @@
 `refresh-models.sh` discovers the live `litellm-free` catalog once, validates all
 three client configurations, and launches these sibling scripts in parallel:
 
-- `openclaw`: updates its catalog, lets the gateway hot-reload the configuration,
-  then checks `openclaw models list --provider litellm-free --json`. The running
-  gateway must return the exact model IDs and the context sizes supplied by the
-  catalog. Up to three bounded attempts allow hot-reload to finish; stale or local fallback results fail.
-  It does not trigger global provider discovery with `--refresh`.
+- `openclaw`: when the injected provider extension advertises a metadata file,
+  updates that file atomically and calls the running Gateway's `models.list` with
+  the provider ID and `refresh: true`. Checks live model IDs and advertised context
+  windows, including removals. An unchanged catalog is verified before scheduling
+  another discovery. This works with `gateway.reload.mode` set to `off` and preserves
+  `openclaw.json`. Older integrations continue to update configured model rows and
+  verify the Gateway's published catalog after its configuration reload.
 - `opencode`: updates its catalog, invalidates the running API's configuration
   cache and instances when needed, then checks the loaded catalog.
 - `hermes-agent`: updates its catalog and checks Hermes' native provider

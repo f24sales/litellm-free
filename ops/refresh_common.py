@@ -173,6 +173,31 @@ def atomic_write(path, content):
         Path(temporary).unlink(missing_ok=True)
 
 
+def openclaw_metadata_path(environ, catalog):
+    """Find the metadata contract published by the installed provider extension."""
+    state = Path(environ.get("OPENCLAW_STATE_DIR") or environ.get("OPENCLAW_CONFIG_DIR")
+                 or paths(environ)["openclaw"].parent)
+    descriptor = state / "generated-plugins" / "ephemeral-openai-v1" / "providers.json"
+    if not descriptor.is_file():
+        return None
+    for spec in json.loads(descriptor.read_bytes()):
+        if spec["id"] == catalog["id"] and spec.get("catalogMetadataPath"):
+            target = state / "model-catalog-metadata" / (spec["id"] + ".json")
+            if (target.parent != state / "model-catalog-metadata"
+                    or spec["catalogMetadataPath"] != str(target)
+                    or spec["baseUrl"].rstrip("/") != catalog["base_url"].rstrip("/")):
+                raise RefreshError("OpenClaw discovery descriptor differs from the injected provider")
+            return target
+    return None
+
+
+def optional_bytes(path):
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
 def plan_configs(environ, catalog, kinds=None):
     plans, results = [], {}
     for kind, path in paths(environ).items():
@@ -182,7 +207,20 @@ def plan_configs(environ, catalog, kinds=None):
             raise RefreshError(f"{kind}: configuration is not ready")
         before = path.read_bytes()
         original = yaml.safe_load(before) if kind == "hermes" else json.loads(before)
+        metadata_path = openclaw_metadata_path(environ, catalog) if kind == "openclaw" else None
+        # Validate the configured endpoint and render the same model capabilities
+        # used by older installations. Native discovery owns the live inventory.
         updated = update_catalog(kind, original, catalog)
+        if metadata_path:
+            rows = {}
+            for model in catalog["models"]:
+                fields = render_model(kind, model, catalog["metadata"].get(model, {}))
+                rows[model] = {k: v for k, v in fields.items() if k not in {"id", "name"}}
+            payload = {"provider": catalog["id"], "baseUrl": catalog["base_url"], "models": rows}
+            saved = optional_bytes(metadata_path)
+            content = (json.dumps(payload, sort_keys=True, ensure_ascii=False) + "\n").encode()
+            plans.append((metadata_path, saved, content))
+            updated = original
         changed = updated != original
         after = before
         if changed and kind == "hermes":
@@ -210,6 +248,8 @@ def plan_configs(environ, catalog, kinds=None):
             after = (json.dumps(updated, indent=2, ensure_ascii=False) + "\n").encode()
         plans.append((path, before, after))
         results[kind] = {"models": len(catalog["models"]), "changed": changed}
+        if metadata_path:
+            results[kind]["changed"] = saved != content
         if kind == "openclaw":
             selection = original.get("agents", {}).get("defaults", {}).get("model", {})
             refs = ([selection] if isinstance(selection, str) else
@@ -237,11 +277,11 @@ def install_hermes_policy(environ, catalog):
 
 def commit_plans(plans):
     for path, before, _ in plans:
-        if path.read_bytes() != before:
+        if optional_bytes(path) != before:
             raise RefreshError("Client config changed during discovery; retry required")
     for path, before, after in plans:
         if before != after:
-            if path.read_bytes() != before:
+            if optional_bytes(path) != before:
                 raise RefreshError("Client config changed during commit; retry required")
             atomic_write(path, after)
 

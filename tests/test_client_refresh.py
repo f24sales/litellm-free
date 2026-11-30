@@ -210,6 +210,25 @@ class RefreshTests(unittest.TestCase):
             path.chmod(0o600)
         return env
 
+    def test_extension_updates_metadata_without_rewriting_gateway_config(self):
+        with tempfile.TemporaryDirectory() as raw:
+            env = self.setup_files(Path(raw))
+            config = refresh.paths(env)["openclaw"]
+            descriptor = config.parent / "generated-plugins/ephemeral-openai-v1/providers.json"
+            target = config.parent / "model-catalog-metadata/litellm-free.json"
+            descriptor.parent.mkdir(parents=True)
+            descriptor.write_text(json.dumps([{"id": CATALOG["id"], "baseUrl": CATALOG["base_url"],
+                                               "catalogMetadataPath": str(target)}]))
+            before = config.read_bytes()
+            plans, _ = refresh.plan_configs(env, CATALOG, kinds=("openclaw",))
+            refresh.commit_plans(plans)
+            self.assertEqual(config.read_bytes(), before)
+            self.assertEqual(json.loads(target.read_bytes())["models"]["keep"]["contextWindow"], 16384)
+            smaller = {**CATALOG, "models": ["new"]}
+            plans, _ = refresh.plan_configs(env, smaller, kinds=("openclaw",))
+            refresh.commit_plans(plans)
+            self.assertEqual(set(json.loads(target.read_bytes())["models"]), {"new"})
+
     def test_all_files_validated_before_any_write(self):
         with tempfile.TemporaryDirectory() as raw:
             env = self.setup_files(Path(raw))
@@ -362,6 +381,20 @@ class OpenClawGatewayTests(unittest.TestCase):
 
     def response(self, payload=None, stderr="", code=0):
         return SimpleNamespace(returncode=code, stdout=json.dumps(self.payload if payload is None else payload), stderr=stderr)
+
+    def test_provider_scoped_gateway_refresh_rejects_stale_inventory(self):
+        rows = [{"provider": "litellm-free", "id": name, "contextWindow": meta["context"]}
+                for name, meta in CATALOG["metadata"].items()]
+        data = {"models": rows, "providerOutcomes": [{"provider": "litellm-free", "status": "ready"}]}
+        with patch.object(self.client.subprocess, "run", return_value=self.response(data)) as call:
+            self.assertTrue(self.client.native_catalog_matches({}, CATALOG, True))
+            argv = call.call_args.args[0]
+            self.assertEqual(argv[:4], ["openclaw", "gateway", "call", "models.list"])
+            self.assertEqual(json.loads(argv[5]), {"provider": "litellm-free", "view": "all",
+                                                   "includeDetails": True, "refresh": True})
+            rows.append({"provider": "litellm-free", "id": "removed"})
+            call.return_value = self.response(data)
+            self.assertFalse(self.client.native_catalog_matches({}, CATALOG, True))
 
     def test_verifies_gateway_without_global_discovery(self):
         with patch.object(self.client.subprocess, "run", return_value=self.response()) as run:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Update OpenClaw's config and verify the gateway's published provider catalog."""
+"""Refresh and verify the running Gateway's published provider catalog."""
 import json
 import os
 import subprocess
@@ -16,7 +16,7 @@ CATALOG_ALIASES = {
 }
 
 
-def catalog_matches(payload, catalog):
+def catalog_matches(payload, catalog, *, exact=False):
     if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
         return False
     rows = payload["models"]
@@ -47,7 +47,7 @@ def catalog_matches(payload, catalog):
         # The CLI also includes discovered routes outside the configured set.
         # Their presence does not mean that importing the current set failed.
         if key not in expected:
-            if "configured" in tags:
+            if exact or "configured" in tags:
                 return False
             continue
         if "missing" in tags:
@@ -60,12 +60,45 @@ def catalog_matches(payload, catalog):
     return set(actual) == set(expected)
 
 
+def native_catalog_matches(settings, catalog, refresh):
+    params = {"provider": catalog["id"], "view": "all", "includeDetails": True}
+    if refresh:
+        params["refresh"] = True
+    result = subprocess.run(
+        ["openclaw", "gateway", "call", "models.list", "--params", json.dumps(params),
+         "--json", "--timeout", "90000" if refresh else "30000"],
+        env=settings, capture_output=True, text=True, timeout=105 if refresh else 40,
+    )
+    if result.returncode:
+        return False
+    data = json.loads(result.stdout)
+    if not isinstance(data, dict) or data.get("refreshFailed") or data.get("pendingProviders"):
+        return False
+    outcomes = [item.get("status") for item in data.get("providerOutcomes", [])
+                if item.get("provider") == catalog["id"]]
+    if (refresh and not outcomes) or any(status != "ready" for status in outcomes):
+        return False
+    rows = data.get("models")
+    if not isinstance(rows, list) or not all(isinstance(row, dict)
+            and row.get("provider") == catalog["id"] and isinstance(row.get("id"), str) for row in rows):
+        return False
+    projected = [{**row, "key": row["provider"] + "/" + row["id"]} for row in rows]
+    return catalog_matches({"count": len(rows), "models": projected}, catalog, exact=True)
+
+
 def update_runtime(environ, catalog, needs_reload):
-    # Config is already committed by run_single; the gateway watches that file.
-    # --refresh would rediscover unrelated providers and can block the gateway.
-    # Check its published catalog instead of accepting a successful CLI exit alone.
     settings = {**os.environ, **environ}
     settings.setdefault("OPENCLAW_HANDSHAKE_TIMEOUT_MS", "30000")
+    if common.openclaw_metadata_path(environ, catalog):
+        try:
+            if not needs_reload and native_catalog_matches(settings, catalog, refresh=False):
+                return "gateway_catalog_verified"
+            if native_catalog_matches(settings, catalog, refresh=True):
+                return "gateway_catalog_verified"
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            pass
+        raise common.RefreshError("OpenClaw gateway did not confirm the current provider catalog")
+    # Older installations use configured rows and passive Gateway verification.
     argv = ["openclaw", "models", "list", "--provider", catalog["id"], "--json"]
     for attempt in range(3):
         try:
