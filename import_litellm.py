@@ -463,6 +463,8 @@ def run_pre_success_command(status, env):
 
 def fire_import_hook(mode, status, env):
     """POST the final import result; missing hook credentials disable it."""
+    if env.get("IMPORT_HOOK_ENABLED", "1") == "0":
+        return None
     diff = status.get("diff") or empty_diff()
     on_no_change = env.get("IMPORT_HOOK_ON_NO_CHANGE", "false").strip().lower() in {
         "1", "true", "yes", "on"
@@ -480,6 +482,8 @@ def fire_import_hook(mode, status, env):
 
 def fire_import_error_hook(mode, error, env, *, import_ok=False):
     """Report an import failure without exposing provider credentials or raw bodies."""
+    if env.get("IMPORT_HOOK_ENABLED", "1") == "0":
+        return None
     try:
         from hook_client import post_hook
         return post_hook("import_failed", {
