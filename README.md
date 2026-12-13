@@ -110,3 +110,9 @@ python3 -m pytest -q tests
 The SQL path has only been exercised against my own LiteLLM/Postgres setup. The API path is what I use daily. Free tiers are promotional by nature — expect routes to vanish between scans; that's the whole reason this thing exists.
 
 Issues and PRs welcome.
+
+## License
+
+The project code is licensed under the [MIT License](LICENSE).
+
+F24 SALES publishes its route and test data on [f24-sales.com](https://www.f24-sales.com/) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). When reusing the data, credit F24 SALES, link to the source model page and the license, and indicate any changes.
