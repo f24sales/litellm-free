@@ -588,7 +588,7 @@ def main(argv=None):
                 output_document["router_settings"] = router
             if not args.dry_run:
                 write_document(args.output, output_document, args.force, format=args.format, archive=archive)
-            status = {"output": str(args.output), "models": len(models), "dry_run": args.dry_run}
+            status = {"output": str(args.output), "models": len(output_document["model_list"]), "dry_run": args.dry_run}
         elif args.mode == "api":
             prune = args.prune or env.get("IMPORT_PRUNE", "").strip().lower() in {"true", "yes", "1", "on"}
             capture_diff = bool(env.get("IMPORT_HOOK_URL") and not args.dry_run)
