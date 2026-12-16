@@ -24,6 +24,7 @@ PROVIDERS = {
     "river": ("https://api.river.ai/v1", "RIVER_API_KEY"),
     "llm7": ("https://api.llm7.io/v1", "LLM7_API_KEY"),
     "kenari": ("https://kenari.id/v1", "KENARI_API_KEY"),
+    "zai": ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY"),
     "intern": ("https://discovery-api.intern-ai.org.cn/v1", "INTERN_API_KEY"),
     "google": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
 }
