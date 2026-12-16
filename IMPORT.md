@@ -1,6 +1,6 @@
 # Import the LiteLLM catalog
 
-The published source is directly importable **[LiteLLM YAML](https://www.f24-sales.com/litellm-free.yaml)** containing `model_list`. It carries compact routing, stable model identity, provider and aggregator fields only. The full researched JSON catalog remains in the private backend; the public importer downloads only the compact YAML.
+The [combined LiteLLM YAML](https://www.f24-sales.com/litellm-free.yaml) contains individually addressable catalog routes and the verified `fast`, `performance`, and `thinking` deployments with their shared router settings. Use it as a native proxy configuration. The file importer selects deployments by provider key. The API and SQL importers reconcile individual model IDs; the n8n gateway update manages alias deployments and router settings after the catalog import. Older catalog-only clients can use [litellm-config.yaml](https://www.f24-sales.com/litellm-config.yaml).
 
 ## Local files and credentials
 

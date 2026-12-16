@@ -20,7 +20,7 @@ from dotenv import dotenv_values
 import yaml
 
 from config_files import archive_enabled, publish_file
-from litellm_export import CATALOG_URL, CONFIG_URL, OWNER, PROVIDERS, model_config_fingerprint, route_params, validate_config
+from litellm_export import CATALOG_URL, CONFIG_URL, OWNER, PROVIDERS, model_config_fingerprint, route_params, split_routing_config, validate_config
 try:
     from model_diff import empty_diff, model_diff
 except ModuleNotFoundError:  # Keep the standalone file importer self-contained.
@@ -101,7 +101,7 @@ def load_document(path=None, env=None, source_url=None):
     if len(raw) > 5_000_000:
         raise ValueError("Config file exceeds the import size limit")
     document = yaml.safe_load(raw) if is_yaml else json.loads(raw)
-    validate_config(document)
+    split_routing_config(document)
     return document
 
 
@@ -540,18 +540,21 @@ def main(argv=None):
         if delay and not args.input and not args.dry_run:
             time.sleep(delay)
         document = load_document(args.input, env, args.source_url)
+        portable = document
+        document, aliases = split_routing_config(portable)
         if args.mode == "pull":
-            models = validate_config(document)
+            models = portable["model_list"]
             args.output = args.output or Path("litellm-free.yaml" if args.format == "yaml" else "litellm-free.json")
             if args.yaml_output and args.output.resolve() == args.yaml_output.resolve():
                 raise ValueError("Additional YAML must use a different output path")
             if not args.force and (args.output.exists() or args.output.is_symlink()
                                   or (args.yaml_output and (args.yaml_output.exists() or args.yaml_output.is_symlink()))):
                 raise ValueError("Output exists; choose another file or use --force")
+            output_document = portable if "router_settings" in portable else {"model_list": models}
             if not args.dry_run:
-                write_config(args.output, models, args.force, format=args.format, archive=archive)
+                write_document(args.output, output_document, args.force, format=args.format, archive=archive)
                 if args.yaml_output:
-                    write_config(args.yaml_output, models, args.force, format="yaml", archive=archive)
+                    write_document(args.yaml_output, output_document, args.force, format="yaml", archive=archive)
             status = {"output": str(args.output), "models": len(models), "dry_run": args.dry_run}
             if args.yaml_output:
                 status["yaml_output"] = str(args.yaml_output)
@@ -568,8 +571,23 @@ def main(argv=None):
             update_deployments(models)
         if args.mode == "file":
             args.output = args.output or Path("litellm-free.yaml" if args.format == "yaml" else "litellm-free.json")
+            selected = {row["model_name"] for row in models}
+            included = [row for row in aliases if row["model_info"]["source_route"] in selected]
+            output_document = {"model_list": [*models, *included]}
+            if included:
+                active = {row["model_name"] for row in included}
+                router = deepcopy(portable["router_settings"])
+                router["fallbacks"] = [{name: targets} for rule in router.get("fallbacks", [])
+                                       for name, chain in rule.items() if name in active
+                                       if (targets := [target for target in chain if target in active])]
+                for name, policy in list(router.get("model_group_retry_policy", {}).items()):
+                    if name not in active:
+                        del router["model_group_retry_policy"][name]
+                    elif "NotFoundErrorRetries" in policy:
+                        policy["NotFoundErrorRetries"] = sum(row["model_name"] == name for row in included) - 1
+                output_document["router_settings"] = router
             if not args.dry_run:
-                write_config(args.output, models, args.force, format=args.format, archive=archive)
+                write_document(args.output, output_document, args.force, format=args.format, archive=archive)
             status = {"output": str(args.output), "models": len(models), "dry_run": args.dry_run}
         elif args.mode == "api":
             prune = args.prune or env.get("IMPORT_PRUNE", "").strip().lower() in {"true", "yes", "1", "on"}

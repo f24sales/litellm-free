@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import uuid
 
 CONFIG_URL = "https://www.f24-sales.com/litellm-config.json"
@@ -23,6 +24,7 @@ PROVIDERS = {
     "tokenharbor": ("https://tokenharbor.ai/v1", "TOKENHARBOR_API_KEY"),
     "river": ("https://api.river.ai/v1", "RIVER_API_KEY"),
     "llm7": ("https://api.llm7.io/v1", "LLM7_API_KEY"),
+    "localmaxxing": ("https://www.localmaxxing.com/api/rentals", "LOCALMAXXING_API_KEY"),
     "kenari": ("https://kenari.id/v1", "KENARI_API_KEY"),
     "zai": ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY"),
     "intern": ("https://discovery-api.intern-ai.org.cn/v1", "INTERN_API_KEY"),
@@ -41,6 +43,11 @@ def model_id(provider, upstream, variant):
 def route_params(provider, upstream, variant):
     base, key = PROVIDERS[provider]
     params = {"model": "openai/" + upstream, "api_base": base, "api_key": "os.environ/" + key}
+    if provider == "localmaxxing":
+        rental, sep, model = upstream.partition("/")
+        if variant != "base" or not re.fullmatch(r"[a-z0-9]+", rental) or not sep or not model:
+            raise ValueError("Invalid LocalMaxxing rental route")
+        return {**params, "model": "openai/" + model, "api_base": f"{base}/{rental}/v1"}
     if provider == "openrouter" and variant in {"think", "fast"}:
         params["extra_body"] = {"reasoning": {"enabled": variant == "think"}}
     elif provider == "groq" and variant in {"think", "fast"} and upstream in GROQ_EFFORTS:
@@ -151,6 +158,74 @@ def validate_config(document):
         ids.add(info["id"])
         names.add(row["model_name"])
     return rows
+
+
+ROUTING_ALIASES = {"fast", "performance", "thinking"}
+
+
+def split_routing_config(document):
+    """Validate the portable download and separate gateway-managed alias deployments."""
+    if not isinstance(document, dict) or set(document) != {"model_list", "router_settings"}:
+        validate_config(document)
+        return document, []
+    rows = document["model_list"]
+    if not isinstance(rows, list) or len(rows) > 5000 or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("Invalid routing download")
+    base = {"model_list": [r for r in rows if r.get("model_name") not in ROUTING_ALIASES]}
+    sources = {r["model_name"]: r for r in validate_config(base)}
+    aliases = [r for r in rows if r.get("model_name") in ROUTING_ALIASES]
+    seen = {r["model_info"]["id"] for r in sources.values()}
+    for row in aliases:
+        info, params = row["model_info"], row["litellm_params"]
+        source = sources.get(info["source_route"])
+        if source is None or set(row) != {"model_name", "litellm_params", "model_info"}:
+            raise ValueError("Unknown source route for alias deployment")
+        origin = source["litellm_params"]
+        provider = source["model_info"]["f24_provider"]
+        allowed_models = {origin["model"], provider + "/" + origin["model"].removeprefix("openai/")}
+        if (info["id"] in seen or info["f24_provider"] != provider or params["model"] not in allowed_models
+                or params["api_base"] != origin["api_base"] or params["api_key"] != origin["api_key"]):
+            raise ValueError("Alias deployment must use its catalog source and key reference")
+        expected_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
+                                     f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}"))
+        if info["id"] != expected_id:
+            raise ValueError("Invalid alias deployment ID")
+        seen.add(info["id"])
+        extra = {"rpm", "weight", "reasoning_effort", "extra_body", "additional_drop_params", "drop_params"}
+        if (set(params) - set(origin) - extra or set(params.get("extra_body", {})) - {"max_tokens"}
+                or any(params.get(k) != v for k, v in origin.items() if k not in extra | {"model"})
+                or set(info) - {"id", "source_route", "f24_provider", "pool_tokens", "checked_at", "stale",
+                                "max_input_tokens", "allowed_fails_policy"}):
+            raise ValueError("Unsupported alias deployment parameters")
+        if (type(params.get("drop_params", True)) is not bool
+                or params["reasoning_effort"] not in ("low", "medium", "high")
+                or not all(type(params[k]) is int and params[k] > 0 for k in ("rpm", "weight"))
+                or any(type(n) is not int or n <= 0 for n in params.get("extra_body", {}).values())
+                or not isinstance(params.get("additional_drop_params", []), list)
+                or not all(isinstance(k, str) and all(part.removesuffix("[*]").isidentifier() for part in k.split("."))
+                           for k in params.get("additional_drop_params", []))
+                or type(info["pool_tokens"]) is not int or type(info["stale"]) is not bool
+                or info["checked_at"] != source["model_info"]["checked_at"]
+                or type(info.get("max_input_tokens", 1)) is not int
+                or info.get("allowed_fails_policy", {}) not in ({}, {"NotFoundErrorAllowedFails": 0})):
+            raise ValueError("Invalid alias limits or source metadata")
+    router = document["router_settings"]
+    allowed = {"routing_strategy", "num_retries", "cooldown_time", "fallbacks", "model_group_retry_policy",
+               "enable_pre_call_checks"}
+    if (not isinstance(router, dict) or set(router) - allowed or router.get("routing_strategy") != "simple-shuffle"
+            or any(not isinstance(rule, dict) or set(rule) - ROUTING_ALIASES
+                   or any(not isinstance(chain, list) or set(chain) - ROUTING_ALIASES for chain in rule.values())
+                   for rule in router.get("fallbacks", []))):
+        raise ValueError("Unsupported public router settings")
+    policies = router.get("model_group_retry_policy", {})
+    if (type(router.get("enable_pre_call_checks", True)) is not bool
+            or any(type(router.get(k, 0)) is not int or router.get(k, 0) < 0 for k in ("num_retries", "cooldown_time"))
+            or not isinstance(policies, dict) or set(policies) - ROUTING_ALIASES
+            or any(not isinstance(policy, dict) or set(policy) != {"NotFoundErrorRetries"}
+                   or type(policy["NotFoundErrorRetries"]) is not int or policy["NotFoundErrorRetries"] < 0
+                   for policy in policies.values())):
+        raise ValueError("Invalid public retry policy")
+    return base, aliases
 
 
 def model_config_fingerprint(config):
