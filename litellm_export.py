@@ -197,6 +197,7 @@ def split_routing_config(document):
                 or set(info) - {"id", "source_route", "f24_provider", "pool_tokens", "checked_at", "stale",
                                 "max_input_tokens", "allowed_fails_policy"}):
             raise ValueError("Unsupported alias deployment parameters")
+        cooldown = info.get("allowed_fails_policy", {})
         if (type(params.get("drop_params", True)) is not bool
                 or params["reasoning_effort"] not in ("low", "medium", "high")
                 or not all(type(params[k]) is int and params[k] > 0 for k in ("rpm", "weight"))
@@ -207,7 +208,9 @@ def split_routing_config(document):
                 or type(info["pool_tokens"]) is not int or type(info["stale"]) is not bool
                 or info["checked_at"] != source["model_info"]["checked_at"]
                 or type(info.get("max_input_tokens", 1)) is not int
-                or info.get("allowed_fails_policy", {}) not in ({}, {"NotFoundErrorAllowedFails": 0})):
+                or not isinstance(cooldown, dict)
+                or set(cooldown) - {"NotFoundErrorAllowedFails", "RateLimitErrorAllowedFails"}
+                or any(type(value) is not int or value != 0 for value in cooldown.values())):
             raise ValueError("Invalid alias limits or source metadata")
     router = document["router_settings"]
     allowed = {"routing_strategy", "num_retries", "cooldown_time", "fallbacks", "model_group_retry_policy",
@@ -221,8 +224,9 @@ def split_routing_config(document):
     if (type(router.get("enable_pre_call_checks", True)) is not bool
             or any(type(router.get(k, 0)) is not int or router.get(k, 0) < 0 for k in ("num_retries", "cooldown_time"))
             or not isinstance(policies, dict) or set(policies) - ROUTING_ALIASES
-            or any(not isinstance(policy, dict) or set(policy) != {"NotFoundErrorRetries"}
-                   or type(policy["NotFoundErrorRetries"]) is not int or policy["NotFoundErrorRetries"] < 0
+            or any(not isinstance(policy, dict) or not policy
+                   or set(policy) - {"NotFoundErrorRetries", "RateLimitErrorRetries"}
+                   or any(type(value) is not int or value < 0 for value in policy.values())
                    for policy in policies.values())):
         raise ValueError("Invalid public retry policy")
     return base, aliases

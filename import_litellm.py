@@ -583,8 +583,11 @@ def main(argv=None):
                 for name, policy in list(router.get("model_group_retry_policy", {}).items()):
                     if name not in active:
                         del router["model_group_retry_policy"][name]
-                    elif "NotFoundErrorRetries" in policy:
-                        policy["NotFoundErrorRetries"] = sum(row["model_name"] == name for row in included) - 1
+                    else:
+                        retries = sum(row["model_name"] == name for row in included) - 1
+                        for field in ("NotFoundErrorRetries", "RateLimitErrorRetries"):
+                            if field in policy:
+                                policy[field] = retries
                 output_document["router_settings"] = router
             if not args.dry_run:
                 write_document(args.output, output_document, args.force, format=args.format, archive=archive)
