@@ -160,7 +160,8 @@ def validate_config(document):
     return rows
 
 
-ROUTING_ALIASES = {"fast", "performance", "thinking"}
+NEMOTRON_ALIASES = {"nemotron-fast", "nemotron-middle", "nemotron-high"}
+ROUTING_ALIASES = {"fast", "performance", "thinking"} | NEMOTRON_ALIASES
 
 
 def split_routing_config(document):
@@ -191,6 +192,22 @@ def split_routing_config(document):
         if info["id"] != expected_id:
             raise ValueError("Invalid alias deployment ID")
         seen.add(info["id"])
+        if row["model_name"] in NEMOTRON_ALIASES:
+            expected = dict(origin)
+            if row["model_name"] == "nemotron-middle":
+                order = params.get("order")
+                if type(order) is not int or order < 1:
+                    raise ValueError("Invalid Nemotron deployment order")
+                expected["order"] = order
+            else:
+                reasoning = {"enabled": False} if row["model_name"] == "nemotron-fast" else {"effort": "medium"}
+                expected["extra_body"] = {**origin.get("extra_body", {}), "reasoning": reasoning}
+            if ("/nemotron-" not in info["source_route"] or params != expected
+                    or set(info) != {"id", "source_route", "f24_provider", "checked_at", "stale", "allowed_fails_policy"}
+                    or info["checked_at"] != source["model_info"]["checked_at"] or type(info["stale"]) is not bool
+                    or info["allowed_fails_policy"] != {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0}):
+                raise ValueError("Invalid Nemotron source or settings")
+            continue
         extra = {"rpm", "weight", "reasoning_effort", "extra_body", "additional_drop_params", "drop_params"}
         if (set(params) - set(origin) - extra or set(params.get("extra_body", {})) - {"max_tokens"}
                 or any(params.get(k) != v for k, v in origin.items() if k not in extra | {"model"})
