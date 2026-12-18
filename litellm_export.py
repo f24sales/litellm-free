@@ -189,7 +189,11 @@ def split_routing_config(document):
             raise ValueError("Alias deployment must use its catalog source and key reference")
         expected_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
                                      f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}"))
-        if info["id"] != expected_id:
+        valid_ids = {expected_id}
+        if row["model_name"] in NEMOTRON_ALIASES:
+            identity = f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}/{info.get('nemotron_effort')}"
+            valid_ids.add(str(uuid.uuid5(uuid.NAMESPACE_URL, identity)))
+        if info["id"] not in valid_ids:
             raise ValueError("Invalid alias deployment ID")
         seen.add(info["id"])
         if row["model_name"] in NEMOTRON_ALIASES:
@@ -197,12 +201,12 @@ def split_routing_config(document):
             effort = info.get("nemotron_effort")
             if effort not in ("low", "medium", "high"):
                 raise ValueError("Invalid Nemotron selector")
-            if effort == "medium":
+            if effort == "medium" or (effort == "high" and "order" in params):
                 order = params.get("order")
                 if type(order) is not int or order < 1:
                     raise ValueError("Invalid Nemotron deployment order")
                 expected["order"] = order
-            else:
+            if effort != "medium":
                 reasoning = {"enabled": False} if effort == "low" else {"effort": "medium"}
                 expected["extra_body"] = {**origin.get("extra_body", {}), "reasoning": reasoning}
             if ("/nemotron-" not in info["source_route"] or params != expected
