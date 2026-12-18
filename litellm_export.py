@@ -160,7 +160,7 @@ def validate_config(document):
     return rows
 
 
-NEMOTRON_ALIASES = {"nemotron-fast", "nemotron-middle", "nemotron-high"}
+NEMOTRON_ALIASES = {"nemotron"}
 ROUTING_ALIASES = {"fast", "performance", "thinking"} | NEMOTRON_ALIASES
 
 
@@ -194,16 +194,19 @@ def split_routing_config(document):
         seen.add(info["id"])
         if row["model_name"] in NEMOTRON_ALIASES:
             expected = dict(origin)
-            if row["model_name"] == "nemotron-middle":
+            effort = info.get("nemotron_effort")
+            if effort not in ("low", "medium", "high"):
+                raise ValueError("Invalid Nemotron selector")
+            if effort == "medium":
                 order = params.get("order")
                 if type(order) is not int or order < 1:
                     raise ValueError("Invalid Nemotron deployment order")
                 expected["order"] = order
             else:
-                reasoning = {"enabled": False} if row["model_name"] == "nemotron-fast" else {"effort": "medium"}
+                reasoning = {"enabled": False} if effort == "low" else {"effort": "medium"}
                 expected["extra_body"] = {**origin.get("extra_body", {}), "reasoning": reasoning}
             if ("/nemotron-" not in info["source_route"] or params != expected
-                    or set(info) != {"id", "source_route", "f24_provider", "checked_at", "stale", "allowed_fails_policy"}
+                    or set(info) != {"id", "source_route", "f24_provider", "checked_at", "stale", "allowed_fails_policy", "nemotron_effort"}
                     or info["checked_at"] != source["model_info"]["checked_at"] or type(info["stale"]) is not bool
                     or info["allowed_fails_policy"] != {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0}):
                 raise ValueError("Invalid Nemotron source or settings")
