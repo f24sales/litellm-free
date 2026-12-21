@@ -212,7 +212,10 @@ def split_routing_config(document):
             if ("/nemotron-" not in info["source_route"] or params != expected
                     or set(info) != {"id", "source_route", "f24_provider", "checked_at", "stale", "allowed_fails_policy", "nemotron_effort"}
                     or info["checked_at"] != source["model_info"]["checked_at"] or type(info["stale"]) is not bool
-                    or info["allowed_fails_policy"] != {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0}):
+                    or info["allowed_fails_policy"] not in (
+                        {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0},
+                        {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0,
+                         "ServiceUnavailableErrorAllowedFails": 0})):
                 raise ValueError("Invalid Nemotron source or settings")
             continue
         extra = {"rpm", "weight", "reasoning_effort", "extra_body", "additional_drop_params", "drop_params"}
@@ -233,7 +236,7 @@ def split_routing_config(document):
                 or info["checked_at"] != source["model_info"]["checked_at"]
                 or type(info.get("max_input_tokens", 1)) is not int
                 or not isinstance(cooldown, dict)
-                or set(cooldown) - {"NotFoundErrorAllowedFails", "RateLimitErrorAllowedFails"}
+                or set(cooldown) - {"NotFoundErrorAllowedFails", "RateLimitErrorAllowedFails", "ServiceUnavailableErrorAllowedFails"}
                 or any(type(value) is not int or value != 0 for value in cooldown.values())):
             raise ValueError("Invalid alias limits or source metadata")
     router = document["router_settings"]
@@ -249,7 +252,7 @@ def split_routing_config(document):
             or any(type(router.get(k, 0)) is not int or router.get(k, 0) < 0 for k in ("num_retries", "cooldown_time"))
             or not isinstance(policies, dict) or set(policies) - ROUTING_ALIASES
             or any(not isinstance(policy, dict) or not policy
-                   or set(policy) - {"NotFoundErrorRetries", "RateLimitErrorRetries"}
+                   or set(policy) - {"NotFoundErrorRetries", "RateLimitErrorRetries", "ServiceUnavailableErrorRetries"}
                    or any(type(value) is not int or value < 0 for value in policy.values())
                    for policy in policies.values())):
         raise ValueError("Invalid public retry policy")
