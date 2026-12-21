@@ -219,7 +219,10 @@ def split_routing_config(document):
                 raise ValueError("Invalid Nemotron source or settings")
             continue
         extra = {"rpm", "weight", "reasoning_effort", "extra_body", "additional_drop_params", "drop_params"}
-        if (set(params) - set(origin) - extra or set(params.get("extra_body", {})) - {"max_tokens"}
+        # Only the output limit may change. Keep the scanned reasoning and tag presets intact.
+        presets = dict(params.get("extra_body", {}))
+        budget = presets.pop("max_tokens", None)
+        if (set(params) - set(origin) - extra or presets != origin.get("extra_body", {})
                 or any(params.get(k) != v for k, v in origin.items() if k not in extra | {"model"})
                 or set(info) - {"id", "source_route", "f24_provider", "pool_tokens", "checked_at", "stale",
                                 "max_input_tokens", "allowed_fails_policy"}):
@@ -228,7 +231,7 @@ def split_routing_config(document):
         if (type(params.get("drop_params", True)) is not bool
                 or params["reasoning_effort"] not in ("low", "medium", "high")
                 or not all(type(params[k]) is int and params[k] > 0 for k in ("rpm", "weight"))
-                or any(type(n) is not int or n <= 0 for n in params.get("extra_body", {}).values())
+                or ("max_tokens" in params.get("extra_body", {}) and (type(budget) is not int or budget <= 0))
                 or not isinstance(params.get("additional_drop_params", []), list)
                 or not all(isinstance(k, str) and all(part.removesuffix("[*]").isidentifier() for part in k.split("."))
                            for k in params.get("additional_drop_params", []))
