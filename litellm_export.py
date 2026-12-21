@@ -160,8 +160,8 @@ def validate_config(document):
     return rows
 
 
-NEMOTRON_ALIASES = {"nemotron"}
-ROUTING_ALIASES = {"fast", "performance", "thinking"} | NEMOTRON_ALIASES
+FAMILY_ALIASES = {"nemotron", "gemini", "solar", "deepseek"}
+ROUTING_ALIASES = {"fast", "performance", "thinking"} | FAMILY_ALIASES
 
 
 def split_routing_config(document):
@@ -190,33 +190,49 @@ def split_routing_config(document):
         expected_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
                                      f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}"))
         valid_ids = {expected_id}
-        if row["model_name"] in NEMOTRON_ALIASES:
-            identity = f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}/{info.get('nemotron_effort')}"
+        if row["model_name"] in FAMILY_ALIASES:
+            alias = row["model_name"]
+            field = "nemotron_effort" if alias == "nemotron" else "route_effort"
+            identity = f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}/{info.get(field)}"
             valid_ids.add(str(uuid.uuid5(uuid.NAMESPACE_URL, identity)))
         if info["id"] not in valid_ids:
             raise ValueError("Invalid alias deployment ID")
         seen.add(info["id"])
-        if row["model_name"] in NEMOTRON_ALIASES:
+        if row["model_name"] in FAMILY_ALIASES:
             expected = dict(origin)
-            effort = info.get("nemotron_effort")
-            if effort not in ("low", "medium", "high"):
-                raise ValueError("Invalid Nemotron selector")
-            if effort == "medium" or (effort == "high" and "order" in params):
-                order = params.get("order")
-                if type(order) is not int or order < 1:
-                    raise ValueError("Invalid Nemotron deployment order")
-                expected["order"] = order
-            if effort != "medium":
-                reasoning = {"enabled": False} if effort == "low" else {"effort": "medium"}
-                expected["extra_body"] = {**origin.get("extra_body", {}), "reasoning": reasoning}
-            if ("/nemotron-" not in info["source_route"] or params != expected
-                    or set(info) != {"id", "source_route", "f24_provider", "checked_at", "stale", "allowed_fails_policy", "nemotron_effort"}
+            effort = info.get(field)
+            route = info["source_route"]
+            if effort not in ("none", "low", "medium", "high"):
+                raise ValueError("Invalid family selector")
+            if "order" in params:
+                if type(params["order"]) is not int or params["order"] < 1:
+                    raise ValueError("Invalid deployment order")
+                expected["order"] = params["order"]
+            if alias == "gemini":
+                matches = route.startswith("google/")
+                expected["additional_drop_params"] = ["store", "messages[*].reasoning_details"]
+            else:
+                matches = route.lower().split("/")[-1].startswith(alias + "-")
+            if alias == "nemotron":
+                if effort != "medium":
+                    # Older low presets disabled thinking, as the new none tier does.
+                    mode = {"enabled": False} if effort == "none" else {"effort": "medium" if effort == "high" else "low"}
+                    if effort == "low" and params.get("extra_body", {}).get("reasoning") == {"enabled": False}:
+                        mode = {"enabled": False}
+                    expected["extra_body"] = {**origin.get("extra_body", {}), "reasoning": mode}
+            elif "reasoning_effort" in params:
+                mode = params["reasoning_effort"]
+                if mode != effort and not (alias == "gemini" and effort == "none" and mode == "minimal"):
+                    raise ValueError("Invalid upstream effort")
+                expected["reasoning_effort"] = mode
+            if (not matches or params != expected
+                    or set(info) != {"id", "source_route", "f24_provider", "checked_at", "stale", "allowed_fails_policy", field}
                     or info["checked_at"] != source["model_info"]["checked_at"] or type(info["stale"]) is not bool
                     or info["allowed_fails_policy"] not in (
                         {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0},
                         {"NotFoundErrorAllowedFails": 0, "RateLimitErrorAllowedFails": 0,
                          "ServiceUnavailableErrorAllowedFails": 0})):
-                raise ValueError("Invalid Nemotron source or settings")
+                raise ValueError("Invalid family source or settings")
             continue
         extra = {"rpm", "weight", "reasoning_effort", "extra_body", "additional_drop_params", "drop_params"}
         # Only the output limit may change. Keep the scanned reasoning and tag presets intact.

@@ -584,7 +584,8 @@ def main(argv=None):
                     if name not in active:
                         del router["model_group_retry_policy"][name]
                     else:
-                        tiers = [row["model_info"].get("nemotron_effort") for row in included
+                        tiers = [row["model_info"].get("nemotron_effort") or row["model_info"].get("route_effort")
+                                 for row in included
                                  if row["model_name"] == name]
                         retries = max(tiers.count(tier) for tier in set(tiers)) - 1
                         for field in ("NotFoundErrorRetries", "RateLimitErrorRetries", "ServiceUnavailableErrorRetries"):
