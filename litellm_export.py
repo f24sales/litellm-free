@@ -11,6 +11,8 @@ CONFIG_URL = "https://www.f24-sales.com/litellm-config.json"
 CATALOG_URL = "https://www.f24-sales.com/litellm-free.yaml"
 OWNER = "f24-sales-import"
 PROVIDERS = {
+    "dlnew": ("https://api.dl.new/v1", "DLNEW_API_KEY"),
+    "cloudflare": ("os.environ/CLOUDFLARE_AI_BASE_URL", "CLOUDFLARE_AI_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
     "kilo": ("https://api.kilo.ai/api/gateway", "KILO_API_KEY"),
@@ -160,7 +162,7 @@ def validate_config(document):
     return rows
 
 
-FAMILY_ALIASES = {"nemotron", "gemini", "solar", "deepseek"}
+FAMILY_ALIASES = {"nemotron", "gemini", "solar", "deepseek", "glm"}
 ROUTING_ALIASES = {"fast", "performance", "thinking"} | FAMILY_ALIASES
 
 
@@ -172,9 +174,20 @@ def split_routing_config(document):
     rows = document["model_list"]
     if not isinstance(rows, list) or len(rows) > 5000 or any(not isinstance(row, dict) for row in rows):
         raise ValueError("Invalid routing download")
-    base = {"model_list": [r for r in rows if r.get("model_name") not in ROUTING_ALIASES]}
+    routing = set(ROUTING_ALIASES)
+    families = set(FAMILY_ALIASES)
+    for row in rows:
+        info = row.get("model_info")
+        if isinstance(info, dict) and "source_route" in info:
+            name = row.get("model_name")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]*", name):
+                raise ValueError("Invalid routing alias")
+            routing.add(name)
+            if "route_effort" in info:
+                families.add(name)
+    base = {"model_list": [r for r in rows if r.get("model_name") not in routing]}
     sources = {r["model_name"]: r for r in validate_config(base)}
-    aliases = [r for r in rows if r.get("model_name") in ROUTING_ALIASES]
+    aliases = [r for r in rows if r.get("model_name") in routing]
     seen = {r["model_info"]["id"] for r in sources.values()}
     for row in aliases:
         info, params = row["model_info"], row["litellm_params"]
@@ -190,7 +203,7 @@ def split_routing_config(document):
         expected_id = str(uuid.uuid5(uuid.NAMESPACE_URL,
                                      f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}"))
         valid_ids = {expected_id}
-        if row["model_name"] in FAMILY_ALIASES:
+        if row["model_name"] in families:
             alias = row["model_name"]
             field = "nemotron_effort" if alias == "nemotron" else "route_effort"
             identity = f"https://www.f24-sales.com/benchmark-aliases/{row['model_name']}/{info['source_route']}/{info.get(field)}"
@@ -198,7 +211,7 @@ def split_routing_config(document):
         if info["id"] not in valid_ids:
             raise ValueError("Invalid alias deployment ID")
         seen.add(info["id"])
-        if row["model_name"] in FAMILY_ALIASES:
+        if row["model_name"] in families:
             expected = dict(origin)
             effort = info.get(field)
             route = info["source_route"]
@@ -222,7 +235,7 @@ def split_routing_config(document):
                     expected["extra_body"] = {**origin.get("extra_body", {}), "reasoning": mode}
             elif "reasoning_effort" in params:
                 mode = params["reasoning_effort"]
-                if mode != effort and not (alias == "gemini" and effort == "none" and mode == "minimal"):
+                if mode != effort and (alias, effort, mode) not in (("gemini", "none", "minimal"), ("glm", "medium", "low")):
                     raise ValueError("Invalid upstream effort")
                 expected["reasoning_effort"] = mode
             if (not matches or params != expected
@@ -262,14 +275,14 @@ def split_routing_config(document):
     allowed = {"routing_strategy", "num_retries", "cooldown_time", "fallbacks", "model_group_retry_policy",
                "enable_pre_call_checks"}
     if (not isinstance(router, dict) or set(router) - allowed or router.get("routing_strategy") != "simple-shuffle"
-            or any(not isinstance(rule, dict) or set(rule) - ROUTING_ALIASES
-                   or any(not isinstance(chain, list) or set(chain) - ROUTING_ALIASES for chain in rule.values())
+            or any(not isinstance(rule, dict) or set(rule) - routing
+                   or any(not isinstance(chain, list) or set(chain) - routing for chain in rule.values())
                    for rule in router.get("fallbacks", []))):
         raise ValueError("Unsupported public router settings")
     policies = router.get("model_group_retry_policy", {})
     if (type(router.get("enable_pre_call_checks", True)) is not bool
             or any(type(router.get(k, 0)) is not int or router.get(k, 0) < 0 for k in ("num_retries", "cooldown_time"))
-            or not isinstance(policies, dict) or set(policies) - ROUTING_ALIASES
+            or not isinstance(policies, dict) or set(policies) - routing
             or any(not isinstance(policy, dict) or not policy
                    or set(policy) - {"NotFoundErrorRetries", "RateLimitErrorRetries", "ServiceUnavailableErrorRetries"}
                    or any(type(value) is not int or value < 0 for value in policy.values())
@@ -302,6 +315,10 @@ def env_template():
     lines = ["# https://www.f24-sales.com/ — LiteLLM import", "# Copy to .env; never commit real keys.",
              "# Configure only the providers you use. The importer skips blank keys."]
     lines.extend(key + "=" for _, key in PROVIDERS.values())
+    if "CLOUDFLARE_AI_API_KEY=" in lines:
+        lines.extend(["CLOUDFLARE_AI_ACCOUNT_ID=",
+                      "# Standalone YAML uses https://api.cloudflare.com/client/v4/accounts/<account_id>/ai/v1",
+                      "CLOUDFLARE_AI_BASE_URL="])
     lines.extend(["", "# Optional: API import into the LiteLLM database. Set the proxy URL in config.conf.",
                   "# Master key or an admin virtual bearer with model-management scopes.",
                   "LITELLM_ADMIN_KEY=", "# Optional fallback when LITELLM_ADMIN_KEY is blank; ordinary chat keys cannot manage models.",

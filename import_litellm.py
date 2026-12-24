@@ -117,6 +117,11 @@ def select_models(document, env, include_all=False, resolve=False):
             continue
         if resolve:
             row["litellm_params"]["api_key"] = token
+            if provider == "cloudflare":
+                account = env.get("CLOUDFLARE_AI_ACCOUNT_ID", "")
+                if len(account) != 32 or any(ch not in "0123456789abcdef" for ch in account):
+                    raise ValueError("Invalid CLOUDFLARE_AI_ACCOUNT_ID")
+                row["litellm_params"]["api_base"] = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1"
         models.append(row)
     if not models:
         raise ValueError("No provider keys configured; set keys in .env or use file --all-providers for a template")
