@@ -11,6 +11,7 @@ CONFIG_URL = "https://www.f24-sales.com/litellm-config.json"
 CATALOG_URL = "https://www.f24-sales.com/litellm-free.yaml"
 OWNER = "f24-sales-import"
 PROVIDERS = {
+    "vaaya": ("https://vaaya.ai/api/llm/v1", "VAAYA_API_KEY"),
     "dlnew": ("https://api.dl.new/v1", "DLNEW_API_KEY"),
     "cloudflare": ("os.environ/CLOUDFLARE_AI_BASE_URL", "CLOUDFLARE_AI_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
