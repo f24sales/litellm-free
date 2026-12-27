@@ -27,7 +27,6 @@ PROVIDERS = {
     "experiential": ("https://api.experientiallabs.ai/v1", "EXPLABS_API_KEY"),
     "tokenharbor": ("https://tokenharbor.ai/v1", "TOKENHARBOR_API_KEY"),
     "river": ("https://api.river.ai/v1", "RIVER_API_KEY"),
-    "llm7": ("https://api.llm7.io/v1", "LLM7_API_KEY"),
     "localmaxxing": ("https://www.localmaxxing.com/api/rentals", "LOCALMAXXING_API_KEY"),
     "kenari": ("https://kenari.id/v1", "KENARI_API_KEY"),
     "zai": ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY"),
