@@ -22,7 +22,6 @@ PROVIDERS = {
     "nous": ("https://inference-api.nousresearch.com/v1", "NOUS_API_KEY"),
     "opencode": ("https://opencode.ai/zen/v1", "OPENCODE_API_KEY"),
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
-    "cline": ("https://api.cline.bot/api/v1", "CLINE_API_KEY"),
     "infron": ("https://api.infron.ai/v1", "INFRON_API_KEY"),
     "gmi": ("https://api.gmi-serving.com/v1", "GMI_API_KEY"),
     "experiential": ("https://api.experientiallabs.ai/v1", "EXPLABS_API_KEY"),
