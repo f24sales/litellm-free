@@ -169,7 +169,7 @@ def validate_config(document):
     return rows
 
 
-FAMILY_ALIASES = {"nemotron", "gemini", "solar", "deepseek", "glm"}
+FAMILY_ALIASES = {"nemotron", "gemini", "solar", "deepseek", "glm", "qwen"}
 ROUTING_ALIASES = {"fast", "performance", "thinking"} | FAMILY_ALIASES
 
 
@@ -232,7 +232,9 @@ def split_routing_config(document):
                 matches = route.startswith("google/")
                 expected["additional_drop_params"] = ["store", "messages[*].reasoning_details"]
             else:
-                matches = (route.lower().split("/")[-1].startswith(alias + "-")
+                model = route.lower().split("/")[-1]
+                matches = (model.startswith(alias + "-")
+                           or (alias == "qwen" and model.startswith("qwen") and model[4:5].isdigit())
                            or (alias == "deepseek" and route == "kado/kado"))
             if alias == "nemotron":
                 if effort != "medium":
