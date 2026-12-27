@@ -710,3 +710,17 @@ def test_readback_ignores_recomputed_proxy_fields_but_preserves_custom_metadata(
     monkeypatch.setattr(importer.httpx, 'Client', lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
     result = importer.import_api([model], {'LITELLM_BASE_URL': 'http://localhost', 'LITELLM_ADMIN_KEY': 'test'})
     assert result['updated'] == 1
+
+
+def test_kado_identifier_is_fixed_and_legacy_downloads_are_readable(config):
+    row = next(r for r in config["model_list"] if r["model_info"]["f24_provider"] == "kado")
+    row["model_name"] = "kado/kado"
+    row["model_info"].update(f24_upstream_id="kado", id=model_id("kado", "kado", "base"))
+    params = row["litellm_params"] = route_params("kado", "kado", "base")
+    assert params["extra_body"] == {"safety_identifier": "scan"}
+    validate_config(config)
+    params["extra_body"]["safety_identifier"] = "unexpected"
+    with pytest.raises(ValueError):
+        validate_config(config)
+    del params["extra_body"]
+    validate_config(config)

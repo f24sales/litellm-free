@@ -57,6 +57,8 @@ def route_params(provider, upstream, variant):
         params["reasoning_effort"] = GROQ_EFFORTS[upstream][0 if variant == "think" else 1]
     elif variant != "base":
         raise ValueError("Unsupported route preset in export")
+    if provider == "kado" and upstream == "kado":
+        params["extra_body"] = {"safety_identifier": "scan"}
     if provider == "nous":
         params["extra_body"] = {"tags": ["user=free-sync"]}
     if provider == "infron" and upstream == "sao10k/l3.1-70b-hanami-x1":
@@ -144,6 +146,10 @@ def validate_config(document):
                 raise ValueError("Invalid LLM7 capability flags")
             if not info["supports_function_calling"]:
                 expected_params["additional_drop_params"] = list(TOOL_FIELDS)
+        # Older snapshots predate the Kado identifier. Accept only the exact old shape.
+        if (expected_name == "kado/kado" and isinstance(row["litellm_params"], dict)
+                and "extra_body" not in row["litellm_params"]):
+            expected_params.pop("extra_body", None)
         if row["model_name"] != expected_name or row["litellm_params"] != expected_params:
             raise ValueError("Model name, API endpoint, key reference or preset differs from the supported export")
         required_info = {"id", "managed_by", "f24_provider", "f24_upstream_id", "f24_variant", "source", "checked_at", "access_groups"}
@@ -226,7 +232,8 @@ def split_routing_config(document):
                 matches = route.startswith("google/")
                 expected["additional_drop_params"] = ["store", "messages[*].reasoning_details"]
             else:
-                matches = route.lower().split("/")[-1].startswith(alias + "-")
+                matches = (route.lower().split("/")[-1].startswith(alias + "-")
+                           or (alias == "deepseek" and route == "kado/kado"))
             if alias == "nemotron":
                 if effort != "medium":
                     # Older low presets disabled thinking, as the new none tier does.
