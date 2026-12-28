@@ -1,5 +1,7 @@
 # litellm-free
 
+[![litellm-free on MeshKore](https://meshkore.com/agent/f24sales-litellm-free/badge.svg)](https://meshkore.com/agent/f24sales-litellm-free)
+
 Free LLM routes come and go. I run a couple of LiteLLM proxies and got tired of hand-editing configs every time Groq, OpenRouter or Kilo changed their free tier. So I built a scanner that checks which free routes actually answer, publishes the result on **[f24-sales.com](https://www.f24-sales.com/)**, and this repo pulls that list into your own LiteLLM. Maybe it saves you the same chore.
 
 Currently covered: Groq, Infron, Kilo, Nous Portal, NVIDIA, OpenCode Zen and OpenRouter. Any OpenAI-compatible `/v1/models` endpoint can be added.
