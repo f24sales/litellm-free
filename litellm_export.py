@@ -12,6 +12,7 @@ CATALOG_URL = "https://www.f24-sales.com/litellm-free.yaml"
 OWNER = "f24-sales-import"
 PROVIDERS = {
     "amdcn": ("https://developer.amd.com.cn/radeon/api/v1", "AMDCN_API_KEY"),
+    "amdtokenlab": ("https://api.tokenlab.amd.com/v1", "AMDTOKENLAB_API_KEY"),
     "bazaarlink": ("https://api.bazaarlink.ai/v1", "BAZAARLINK_API_KEY"),
     "kado": ("https://api.kado.so/v1", "KADO_API_KEY"),
     "vaaya": ("https://vaaya.ai/api/llm/v1", "VAAYA_API_KEY"),
