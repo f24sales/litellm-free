@@ -17,6 +17,7 @@ PROVIDERS = {
     "kado": ("https://api.kado.so/v1", "KADO_API_KEY"),
     "vaaya": ("https://vaaya.ai/api/llm/v1", "VAAYA_API_KEY"),
     "dlnew": ("https://api.dl.new/v1", "DLNEW_API_KEY"),
+    "edgeone": ("https://ai-gateway.edgeone.link/v1", "EDGEONE_API_KEY"),
     "cloudflare": ("os.environ/CLOUDFLARE_AI_BASE_URL", "CLOUDFLARE_AI_API_KEY"),
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
